@@ -1,147 +1,53 @@
-# Data-Driven Model Predictive Control (DDMPC)
+# 数据驱动模型预测控制 (DDMPC)
 
 [![MATLAB](https://img.shields.io/badge/MATLAB-R2019b%2B-blue.svg)](https://www.mathworks.com/products/matlab.html)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 
-A MATLAB implementation of Data-Driven Model Predictive Control (DDMPC) for linear time-invariant (LTI) systems that does not require explicit system identification.
-the idea is from the paper "Data-Driven Model Predictive Control With Stability and Robustness Guarantees" -IEEE TRANSACTIONS ON AUTOMATIC CONTROL, VOL. 66, NO. 4, APRIL 2021,by Julian Berberich , Johannes Köhler , Matthias A. Müller , and Frank Allgöwer.
+本仓库提供针对线性时不变（LTI）系统的数据驱动模型预测控制（DDMPC）的 MATLAB 实现。算法框架基于 Berberich 等人提出的方法 (IEEE TAC, 2021)。
 
-## Overview
+## 核心特性
 
-This repository contains a complete implementation of a Data-Driven Model Predictive Control algorithm. Unlike traditional MPC approaches, DDMPC directly uses input-output data to design an optimal controller without requiring a parametric model of the system.
+与依赖显式参数化系统模型的传统模型预测控制 (MPC) 不同，本 DDMPC 框架直接利用历史输入-输出数据来合成最优控制输入。
+- **数据驱动**：无需事先进行系统辨识。
+- **鲁棒性**：在代价函数中引入松弛变量 ($\sigma$)，有效处理有界的测量噪声。
+- **凸优化建模**：将控制问题转化为凸优化任务，确保通过 CVX 求解器实现高效可靠的求解。
 
-Key features:
-- Direct use of input-output data for control
-- Robust to bounded measurement noise
-- No explicit system identification required
-- Terminal constraints for stability
-- Convex optimization formulation using CVX
+## 方法论摘要
 
-## Method
+该控制策略利用了 Willems 的基本引理 (Fundamental Lemma)。假设离线收集的输入数据满足 $L+n$ 阶（其中 $L$ 为预测时域，$n$ 为系统阶数）的持续激励 (persistently exciting) 条件，那么长度为 $L$ 的任何可行未来轨迹都可以表示为由 Hankel 矩阵参数化的收集数据的线性组合。
 
-The DDMPC approach is based on the fundamental principle that for a linear time-invariant system, future trajectories can be expressed as linear combinations of past trajectories if the input is persistently exciting of sufficient order.
+## 快速开始
 
-The key steps of the approach are:
-1. **Offline data collection**: Gather input-output data from the system using a persistently exciting input signal
-2. **Hankel matrix construction**: Build Hankel matrices of the collected data
-3. **Online optimization**: At each control step, solve a convex optimization problem to find the optimal control sequence
+### 前置要求
+- MATLAB R2019b 及以上版本
+- [CVX - Convex Optimization System](http://cvxr.com/cvx/) 已安装并配置完毕
 
-The core mathematical concept leverages the Fundamental Lemma from Willems et al., which shows that if the input data is persistently exciting of order L+n (where L is the prediction horizon and n is the system order), then all possible system trajectories of length L can be represented as a linear combination of the collected data trajectories.
+### 运行仿真
+1. 打开主脚本 `ddmpc_main.m`。
+2. 配置特定 LTI 系统的维度 ($n, m, p$)、预测时域 ($L$) 和离线数据收集长度 ($N$)。
+3. 运行脚本。程序将自动处理离线数据收集、Hankel 矩阵构建和在线滚动时域优化过程。
 
-## Files
+## 性能评估
 
-- `ddmpc_main.m`: Main script for running the DDMPC simulation
-- `solve_ddmpc.m`: Function to solve the DDMPC optimization problem
-- `build_hankel.m`: Function to construct Hankel matrices from data
-- `check_pe.m`: Function to check if input data satisfies the persistent excitation condition
-- `compare_mpc_ddmpc.m`: Script comparing traditional MPC with DDMPC (optional)
+仿真内置了与传统基于模型的 MPC（假设系统矩阵已知）的基准对比。
+- **DDMPC 成本：** 13.5458
+- **基于模型的 MPC 成本：** 15.0739
+- **性能差异：** 在模拟工况下，控制成本降低了约 10.14%。
 
-## Usage
-
-1. Set the system parameters in `ddmpc_main.m`:
-```matlab
-% System dimensions
-n = 2;      % State dimension
-m = 1;      % Input dimension
-p = 1;      % Output dimension
-
-% MPC parameters
-L = 2*n + 10;  % Prediction horizon (L ≥ 2n)
-N = 100;       % Length of offline data collection
-```
-
-2. Run the main script:
-```matlab
-run ddmpc_main.m
-```
-
-3. Results will include system state, control input, output tracking, and additional diagnostics.
-
-## Implementation Details
-
-### Offline Data Collection
-
-The algorithm first collects input-output data from the system using a persistently exciting input sequence:
-
-```matlab
-% Generate persistently exciting input sequence
-u_d = randn(m, N);
-
-% Simulate the system to get offline data
-for k = 1:N
-    y_d(:,k) = C*x_d(:,k) + D*u_d(:,k);
-    x_d(:,k+1) = A*x_d(:,k) + B*u_d(:,k);
-end
-```
-
-### Hankel Matrix Construction
-
-Hankel matrices are constructed from the collected data:
-
-```matlab
-H_u = build_hankel(u_d, L+n);
-H_y = build_hankel(y_d_noisy, L+n);
-```
-
-### DDMPC Optimization
-
-At each time step, the algorithm solves a convex optimization problem to find the optimal control inputs:
-
-```matlab
-[u_pred, y_pred, alpha_coef, sigma_slack] = solve_ddmpc(H_u, H_y, u_init, y_init, u_s, y_s, ...
-                                         L, n, m, p, Q, R, lambda_alpha, lambda_sigma, ...
-                                         bar_epsilon, noise_flag);
-```
-
-The optimization problem minimizes:
-- Output tracking error
-- Control effort
-- Regularization terms for the decision variables
-
-Subject to constraints on:
-- Initial conditions
-- Terminal conditions
-- Bounded noise (if enabled)
-
-## Robustness to Noise
-
-The implementation includes handling for bounded measurement noise through the introduction of slack variables (σ):
-
-```matlab
-if noise_flag
-    % With noise: include slack variables
-    variable alpha_coef(N_traj, 1)
-    variable sigma_slack(p*(n+L), 1)
-    
-    % Define predicted trajectory components
-    u_pred_flat = H_u_pred * alpha_coef;
-    y_pred_flat = H_y_pred * alpha_coef + sigma_slack(p*n+1:p*(n+L), 1);
-    
-    % Cost function with regularization terms
-    cost = cost + lambda_alpha * bar_epsilon * sum_square(alpha_coef) + lambda_sigma * sum_square(sigma_slack);
-end
-```
-## Result
-
-DDMPC cost: 13.5458
-Model-based MPC cost: 15.0739
-Relative difference: -10.14%
-![image](https://github.com/user-attachments/assets/c08af08d-4ab6-467a-9c4a-55eda8d934de)
-
-![image](https://github.com/user-attachments/assets/b306cc40-c932-443b-85ff-de9c57bf5c3f)
-
-![image](https://github.com/user-attachments/assets/57c68f70-c72b-41ec-b082-796f84ba9fb2)
-
-![image](https://github.com/user-attachments/assets/d2561e7b-5f93-431d-8760-179f6627ffcd)
+### 可视化结果
 
 
+![Image 1](https://github.com/user-attachments/assets/c08af08d-4ab6-467a-9c4a-55eda8d934de)
+*图 1：DDMPC 与传统 MPC 的状态轨迹追踪对比。*
 
-## Requirements
+![Image 2](https://github.com/user-attachments/assets/b306cc40-c932-443b-85ff-de9c57bf5c3f)
+*图 2：DDMPC 求解器生成的最佳控制输入序列。*
 
-- MATLAB R2019b or newer
-- CVX (Convex optimization toolbox)
+![Image 3](https://github.com/user-attachments/assets/57c68f70-c72b-41ec-b082-796f84ba9fb2)
+*图 3：有界测量噪声下的输出跟踪性能评估。*
 
-## License
+![Image 4](https://github.com/user-attachments/assets/d2561e7b-5f93-431d-8760-179f6627ffcd)
+*图 4：仿真时间内的误差收敛情况。*
 
-This project is licensed under the MIT License - see the LICENSE file for details.
-
+## 开源协议
+本项目采用 MIT 协议 - 详情请参阅 LICENSE 文件。
